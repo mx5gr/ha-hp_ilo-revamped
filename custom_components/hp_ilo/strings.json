@@ -44,5 +44,24 @@
       "invalid_host": "[%key:common::config_flow::error::invalid_host%]",
       "unknown": "[%key:common::config_flow::error::unknown%]"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "iLO polling intervals",
+        "description": "Enter seconds from 30 to 86400. Slower groups refresh on the first telemetry poll at or after their interval. Saving reloads this controller.",
+        "data": {
+          "scan_interval": "Health, power and UID (seconds)",
+          "log_interval": "iLO and server event logs (seconds)",
+          "uptime_interval": "Power-on time (seconds)",
+          "network_interval": "Network, server name and thermal policy (seconds)",
+          "inventory_interval": "Firmware and inventory (seconds)",
+          "asset_interval": "Asset tag (seconds)"
+        }
+      }
+    },
+    "error": {
+      "below_scan_interval": "Choose an interval at least as long as the health interval."
+    }
   }
 }
