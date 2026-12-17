@@ -1,0 +1,67 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Connect to the device",
+        "description": "Enter the iLO hostname or IP address and SSL port (typically 443 for iLO 3+ or 17988 for iLO 2).",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      },
+      "auth": {
+        "title": "Authenticate to the device",
+        "description": "Enter your iLO credentials for {host}",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "finish": {
+        "title": "Choose a name for the device",
+        "data": {
+          "name": "Name"
+        }
+      },
+      "confirm": {
+        "title": "Confirm HP iLO Connection Settings",
+        "description": "Discovered HP iLO device: **{name}** ({description})\n\n**Please confirm or edit the connection settings below.** The iLO interface always uses SSL/TLS encryption.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This controller is already configured.",
+      "already_in_progress": "Setup is already in progress.",
+      "ssdp_server_error": "Invalid iLO device discovered. The device does not appear to be a valid HP iLO server."
+    },
+    "error": {
+      "cannot_connect": "Unable to connect",
+      "invalid_auth": "Invalid credentials",
+      "invalid_host": "Enter a valid host.",
+      "unknown": "Unexpected error"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "iLO polling intervals",
+        "description": "Enter seconds from 30 to 86400. Slower groups refresh on the first telemetry poll at or after their interval. Saving reloads this controller.",
+        "data": {
+          "scan_interval": "Health, power and UID (seconds)",
+          "log_interval": "iLO and server event logs (seconds)",
+          "uptime_interval": "Power-on time (seconds)",
+          "network_interval": "Network, server name and thermal policy (seconds)",
+          "inventory_interval": "Firmware and inventory (seconds)",
+          "asset_interval": "Asset tag (seconds)"
+        }
+      }
+    },
+    "error": {
+      "below_scan_interval": "Choose an interval at least as long as the health interval."
+    }
+  }
+}
