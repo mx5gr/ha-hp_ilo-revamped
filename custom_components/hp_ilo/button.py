@@ -270,6 +270,7 @@ class HpIloClearEventLogButton(ButtonEntity):
 
         try:
             await self.hass.async_add_executor_job(method)
+            self.coordinator.invalidate_logs()
             _LOGGER.info("Successfully cleared %s", log_label)
             await self.coordinator.async_request_refresh()
         except (hpilo.IloError, hpilo.IloCommunicationError) as error:
