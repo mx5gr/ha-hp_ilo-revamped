@@ -12,7 +12,8 @@ from homeassistant.const import (
     CONF_PORT, CONF_PROTOCOL, CONF_UNIQUE_ID, CONF_USERNAME, CONF_PASSWORD,
 )
 from .sensor import SENSOR_TYPES, DOMAIN
-from .const import ILO_GEN_UNKNOWN, ILO_GEN_3
+from .const import CONF_SCAN_INTERVAL, ILO_GEN_UNKNOWN, ILO_GEN_3, POLL_DEFAULTS
+from homeassistant.core import callback
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +39,12 @@ class HpIloFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a HpIlo config flow."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        """Configure polling separately for each controller."""
+        return IloPollingOptions()
 
     def __init__(self):
         """Initialize the HpIlo flow."""
@@ -262,3 +269,28 @@ class HpIloFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         """Import config from configuration.yaml."""
         self._async_abort_entries_match({CONF_HOST: import_info[CONF_HOST]})
         return await self.async_step_user(import_info)
+
+
+class IloPollingOptions(config_entries.OptionsFlowWithReload):
+    """Reload this entry when the schedule changes."""
+
+    async def async_step_init(self, user_input=None):
+        """Validate intervals in seconds."""
+        errors = {}
+        options = self.config_entry.options
+        if user_input is not None:
+            for key, seconds in user_input.items():
+                if seconds < user_input[CONF_SCAN_INTERVAL]:
+                    errors[key] = "below_scan_interval"
+            if not errors:
+                return self.async_create_entry(
+                    title="", data={**options, **user_input}
+                )
+        values = user_input if user_input is not None else options
+        schema = vol.Schema({
+            vol.Required(key, default=values.get(key, default)): vol.All(
+                vol.Coerce(int), vol.Range(min=30, max=86400)
+            )
+            for key, default in POLL_DEFAULTS.items()
+        })
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
