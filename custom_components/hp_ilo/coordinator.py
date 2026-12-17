@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+from time import monotonic
+from copy import deepcopy
 import warnings
 from dataclasses import dataclass
 from datetime import timedelta
@@ -18,13 +20,9 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
-from .const import ILO_GEN_UNKNOWN, ILO_GEN_3, ILO_GEN_4, ILO_GEN_5, ILO_GEN_6
+from .const import CONF_SCAN_INTERVAL, POLL_DEFAULTS, ILO_GEN_UNKNOWN, ILO_GEN_3, ILO_GEN_4, ILO_GEN_5, ILO_GEN_6
 
 _LOGGER = logging.getLogger(__name__)
-
-# Update interval - all entities will share this single refresh cycle
-UPDATE_INTERVAL = timedelta(seconds=60)
-
 
 # ---------------------------------------------------------------------------
 # Debug logging patch
@@ -107,7 +105,7 @@ def _detect_ilo_generation(fw_version: dict | None) -> int:
         return ILO_GEN_UNKNOWN
     mp = str(fw_version.get("management_processor", "")).lower()
     for gen in (6, 5, 4, 3):
-        if f"ilo{gen}" in mp:
+        if f"ilo{gen}" in mp.replace(" ", ""):
             return gen
     return ILO_GEN_UNKNOWN
 
@@ -437,6 +435,10 @@ class HpIloDataUpdateCoordinator(DataUpdateCoordinator[HpIloData]):
     ) -> None:
         """Initialize the coordinator."""
         self.config_entry = entry
+        self._intervals = {**POLL_DEFAULTS, **entry.options}
+        self._cache: dict[str, tuple[float, Any]] = {}
+        self._log_revision = 0
+        self._cached_revision = 0
         self.host = entry.data["host"]
         self.port = int(entry.data["port"])
         self.username = entry.data["username"]
@@ -446,8 +448,12 @@ class HpIloDataUpdateCoordinator(DataUpdateCoordinator[HpIloData]):
             hass,
             _LOGGER,
             name=f"HP iLO ({self.host})",
-            update_interval=UPDATE_INTERVAL,
+            update_interval=timedelta(seconds=self._intervals[CONF_SCAN_INTERVAL]),
         )
+
+    def invalidate_logs(self) -> None:
+        """A clear action also invalidates any in-flight log snapshot."""
+        self._log_revision += 1
 
     async def _async_update_data(self) -> HpIloData:
         """Fetch data from HP iLO.
@@ -501,8 +507,15 @@ class HpIloDataUpdateCoordinator(DataUpdateCoordinator[HpIloData]):
         ilo = self._create_ilo()
         data = HpIloData(ilo=ilo)
 
-        def _try(label: str, fn, *args, **kwargs):
-            """Call fn() suppressing all iLO errors.
+        now = monotonic()
+        revision = self._log_revision
+        if revision != self._cached_revision:
+            for key in ("iLO event log", "server event log"):
+                self._cache.pop(key, None)
+            self._cached_revision = revision
+
+        def _try(label: str, fn):
+            """Keep optional feature errors local to their sensors.
 
             IloError / IloFeatureNotSupported indicate the feature is absent
             on this server/firmware combination — these are expected on older
@@ -511,45 +524,59 @@ class HpIloDataUpdateCoordinator(DataUpdateCoordinator[HpIloData]):
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    return fn(*args, **kwargs)
+                    return fn()
+            except (hpilo.IloLoginFailed, hpilo.IloCommunicationError):
+                raise
             except (hpilo.IloError, hpilo.IloFeatureNotSupported) as err:
                 _LOGGER.debug("Could not get %s: %s", label, err)
             return None
 
-        # ── Step 1: firmware version + generation detection ────────────────
-        data.fw_version = _try("firmware version", ilo.get_fw_version)
+        def periodic(group, label, fn):
+            """Cache raw values per controller. Never mutate a published snapshot."""
+            cached = self._cache.get(label)
+            if cached is None or now >= cached[0]:
+                value = _try(label, fn)
+                self._cache[label] = (now + self._intervals[group], value)
+            return deepcopy(self._cache[label][1])
+
+        data.fw_version = periodic("inventory_interval", "firmware version", ilo.get_fw_version)
         data.ilo_gen = _detect_ilo_generation(data.fw_version)
-        _LOGGER.debug(
-            "Detected iLO generation: %s (management_processor=%s)",
-            data.ilo_gen,
-            data.fw_version.get("management_processor") if data.fw_version else "unknown",
+
+        # Live telemetry and control feedback always use a fresh reading.
+        raw_health = _try("embedded health", ilo.get_embedded_health)
+        data.power_status = _try("power status", ilo.get_host_power_status)
+        data.power_readings = _try("power readings", ilo.get_power_readings)
+        data.uid_status = _try("UID status", ilo.get_uid_status)
+
+        data.power_on_time = periodic(
+            "uptime_interval", "power on time", ilo.get_server_power_on_time
         )
+        data.ilo_event_log = periodic("log_interval", "iLO event log", ilo.get_ilo_event_log)
+        data.server_event_log = periodic(
+            "log_interval", "server event log", ilo.get_server_event_log
+        )
+        data.server_name = periodic("network_interval", "server name", ilo.get_server_name)
+        raw_network_settings = periodic(
+            "network_interval", "network settings", ilo.get_network_settings
+        )
+        data.host_data = periodic("inventory_interval", "host data", ilo.get_host_data)
 
-        # ── Step 2: fetch all data ─────────────────────────────────────────
-        raw_health            = _try("embedded health",       ilo.get_embedded_health)
-        data.power_status     = _try("power status",          ilo.get_host_power_status)
-        data.power_on_time    = _try("power on time",         ilo.get_server_power_on_time)
-        data.server_name      = _try("server name",           ilo.get_server_name)
-        raw_network_settings  = _try("network settings",      ilo.get_network_settings)
-        data.host_data        = _try("host data",             ilo.get_host_data)
-        data.power_readings   = _try("power readings",        ilo.get_power_readings)
-        data.uid_status       = _try("UID status",            ilo.get_uid_status)
-        data.ilo_event_log    = _try("iLO event log",         ilo.get_ilo_event_log)
-        data.server_event_log = _try("server event log",      ilo.get_server_event_log)
+        # Preserve the legacy probes on older or unidentified controllers.
+        if data.ilo_gen < ILO_GEN_5:
+            data.power_saver = _try("power saver status", ilo.get_host_power_saver_status)
+            data.pwreg = _try("power regulation", ilo.get_pwreg)
 
-        # The following three calls work on iLO 3 and iLO 4 via RIBCL.
-        # On iLO 5+ / Gen10+ they raise IloError and _try() returns None,
-        # so the corresponding sensors simply do not appear in the UI.
-        data.power_saver = _try("power saver status", ilo.get_host_power_saver_status)
-        data.pwreg       = _try("power regulation",   ilo.get_pwreg)
-
-        raw_ctro = _try("critical temp remain off", ilo.get_critical_temp_remain_off)
+        raw_ctro = None
+        if data.ilo_gen in (ILO_GEN_UNKNOWN, ILO_GEN_4):
+            raw_ctro = periodic(
+                "network_interval", "critical temp remain off", ilo.get_critical_temp_remain_off
+            )
         if raw_ctro is not None:
             data.critical_temp_remain_off = (
                 raw_ctro.get("critical_temp_remain_off", "No").upper() == "YES"
             )
 
-        raw_tag = _try("asset tag", ilo.get_asset_tag)
+        raw_tag = periodic("asset_interval", "asset tag", ilo.get_asset_tag)
         if raw_tag is not None:
             data.asset_tag = raw_tag.get("asset_tag")
 
