@@ -48,3 +48,13 @@ LEGACY_SENSOR_TYPE_MAP = {
     "server_health":       "server_health",
     "network_settings":    "network_settings",
 }
+
+# Seconds. The coordinator checks slower groups on each telemetry refresh.
+POLL_DEFAULTS = {
+    CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
+    "log_interval": 300,
+    "uptime_interval": 300,
+    "network_interval": 3600,
+    "inventory_interval": 21600,
+    "asset_interval": 86400,
+}
