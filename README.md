@@ -3,10 +3,35 @@
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 
 > **Based on the original work by [@chkuendig](https://github.com/chkuendig).**
-> This repository ([mx5gr/ha-hp_ilo-revamped](https://github.com/mx5gr/ha-hp_ilo-revamped)) is a fork of [chkuendig/hass-hp_ilo-beta](https://github.com/chkuendig/hass-hp_ilo-beta), continuing development on the `feature/diagnostic-sensor-entities` branch.
+> This fork builds on [mx5gr/ha-hp_ilo-revamped](https://github.com/mx5gr/ha-hp_ilo-revamped). The upstream project is a fork of [chkuendig/hass-hp_ilo-beta](https://github.com/chkuendig/hass-hp_ilo-beta), continuing development on the `feature/diagnostic-sensor-entities` branch.
 > All credit for the original architecture and implementation goes to the upstream author.
 
 ---
+
+## Configurable polling
+
+In Home Assistant open **Settings > Devices & services > HP Integrated Lights-Out (ILO)** and choose **Configure** on the controller. Saving reloads that entry. The first refresh reads all applicable data. Later refreshes reuse slower readings until their interval expires. Each controller has an independent schedule.
+
+| Reading | Default |
+| --- | --- |
+| Health, temperatures, fans, power and UID | 60 seconds |
+| Event logs | 300 seconds |
+| Power-on time | 300 seconds |
+| Server name, network and supported thermal policy | 3,600 seconds |
+| Firmware and host inventory | 21,600 seconds |
+| Asset tag | 86,400 seconds |
+
+Enter values in seconds from 30 to 86,400. Each slower interval must be at least the telemetry interval. A group runs on the first poll at or after its deadline. Clearing an event log invalidates both log snapshots. On iLO 5 and 6, routine telemetry uses four library calls. Log, inventory and other scheduled reads add calls when due. Actual DNS traffic depends on the controller.
+
+### Switching from upstream
+
+Back up the existing integration directory and Home Assistant configuration first. Only one repository should manage `custom_components/hp_ilo`. Keep the Home Assistant config entry and its device registry. If switching manually, replace that directory with the one from this fork and restart Home Assistant. Avoid installing upstream updates over the fork. To roll back, restore the previous directory and restart. Check sensor availability and log freshness after either change.
+
+### Polling tests
+
+Install `python-hpilo==4.4.3` and `voluptuous` in a virtual environment. Run `python -m unittest discover -s tests -p test_polling.py`. The tests simulate the controller and Home Assistant lifecycle. They do not connect to hardware.
+
+## Integration overview
 
 A drop-in replacement for the [official HP iLO integration](https://www.home-assistant.io/integrations/hp_ilo/) with significant improvements, supporting **iLO 3, 4, 5, and 6** (HP/HPE ProLiant G7 through Gen11):
 
