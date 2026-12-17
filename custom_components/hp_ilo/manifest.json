@@ -5,9 +5,9 @@
     "@mx5gr"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/mx5gr/ha-hp_ilo-revamped",
+  "documentation": "https://github.com/JOHLC/ha-hp_ilo-revamped",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/mx5gr/ha-hp_ilo-revamped/issues",
+  "issue_tracker": "https://github.com/JOHLC/ha-hp_ilo-revamped/issues",
   "loggers": [
     "hp_ilo"
   ],
@@ -20,5 +20,5 @@
       "manufacturer": "Hewlett Packard Enterprise"
     }
   ],
-  "version": "0.1.0"
+  "version": "2026.12.1"
 }
